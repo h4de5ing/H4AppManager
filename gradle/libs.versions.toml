@@ -1,14 +1,15 @@
 [versions]
-agp = "9.5.3"
 compileSdk = "37"
 minSdk = "24"
 targetSdk = "37"
 java = "22"
+
+agp = "9.5.3"
+kotlin = "2.5.0"
 androidx-core = "1.20.0"
 androidx-activity = "1.13.1"
 androidx-recyclerview = "1.4.0"
 kotlinx-serialization = "1.13.0"
-kotlinx-serialization-plugin = "2.5.0"
 okio = "3.18.2"
 websockets = "1.6.0"
 
@@ -20,7 +21,8 @@ androidx-recyclerview = { module = "androidx.recyclerview:recyclerview", version
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 websockets = { module = "org.java-websocket:Java-WebSocket", version.ref = "websockets" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlinx-serialization-plugin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
