@@ -2,7 +2,6 @@ package com.github.appmanager.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.text.format.Formatter
 import android.view.View
 import android.widget.TextView
@@ -16,6 +15,7 @@ import com.github.appmanager.im.ChatService
 import com.github.appmanager.im.FileService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import androidx.core.net.toUri
 
 /** 「局域网」页：服务地址、在线统计、网页入口、权限状态和清理入口。 */
 class LanPage(
@@ -132,7 +132,7 @@ class LanPage(
     private fun openInBrowser(path: String) {
         try {
             activity.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(LanAddress.baseUrl(activity) + path))
+                Intent(Intent.ACTION_VIEW, (LanAddress.baseUrl(activity) + path).toUri())
             )
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.chat_file_no_app, Toast.LENGTH_SHORT).show()

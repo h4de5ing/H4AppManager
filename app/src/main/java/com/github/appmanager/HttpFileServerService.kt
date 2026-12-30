@@ -127,7 +127,7 @@ class HttpFileServerService : Service() {
                 PowerManager.PARTIAL_WAKE_LOCK, "H4HttpServerWakeLock"
             ).apply {
                 setReferenceCounted(false)
-                acquire()
+                acquire(10*60*1000L /*10 minutes*/)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to acquire WakeLock", e)
@@ -357,7 +357,7 @@ class HttpFileServerService : Service() {
             )
             return
         }
-        val (cwd, entries) = result
+        val [cwd, entries] = result
         val entriesJson = entries.joinToString(",", "[", "]") { e ->
             "{\"name\":\"${jsonEscape(e.name)}\",\"isDir\":${e.isDir},\"size\":${e.size},\"modified\":${e.modified}}"
         }
@@ -532,7 +532,7 @@ class HttpFileServerService : Service() {
             sendFileOpResponse(socket, FileOpResponse(success = false, code = FileService.CODE_INVALID_PATH, message = "非法路径"), 400)
             return
         }
-        val (files, error) = fileService.prepareZip(req.dir, req.names)
+        val [files, error] = fileService.prepareZip(req.dir, req.names)
         if (files == null) {
             sendFileOpResponse(socket, error, opStatus(error))
             return

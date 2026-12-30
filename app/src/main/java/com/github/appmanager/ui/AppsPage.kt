@@ -8,16 +8,15 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.text.TextUtils
 import android.text.format.Formatter
 import android.util.Log
 import android.util.TypedValue
-import android.graphics.Typeface
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -32,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -52,6 +52,7 @@ import java.security.MessageDigest
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.view.isNotEmpty
 
 /** 「应用」页：已安装应用列表、筛选排序和详情弹层。 */
 class AppsPage(
@@ -136,7 +137,7 @@ class AppsPage(
     }
 
     fun refreshServerState() {
-        val (dotRes, textRes) = when {
+        val [dotRes, textRes] = when {
             !HttpFileServerService.isRunning -> R.drawable.dot_off to R.string.server_stopped
             LanAddress.localIp(activity) == LanAddress.LOOPBACK ->
                 R.drawable.dot_warn to R.string.server_local_only
@@ -251,7 +252,7 @@ class AppsPage(
     /** 把图标渲染成固定尺寸的自有位图，限定尺寸并避免与系统共享 Drawable 状态。 */
     private fun Drawable.toIconDrawable(): Drawable {
         val size = iconSizePx
-        return BitmapDrawable(activity.resources, toBitmap(size, size, Bitmap.Config.ARGB_8888))
+        return toBitmap(size, size, Bitmap.Config.ARGB_8888).toDrawable(activity.resources)
     }
 
     private val iconSizePx: Int by lazy { activity.dp(ICON_SIZE_DP) }
@@ -423,7 +424,7 @@ class AppsPage(
     }
 
     private fun inflateDetailRow(group: LinearLayout): View {
-        if (group.childCount > 0) {
+        if (group.isNotEmpty()) {
             group.addView(View(activity).apply {
                 setBackgroundColor(activity.getColor(R.color.line))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(1f)))

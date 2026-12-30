@@ -42,6 +42,7 @@ import java.net.URI
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * 「聊天」页：本机作为 WebSocket 客户端连到自己的中转服务，与网页端共用一个聊天室。
@@ -282,8 +283,7 @@ class ChatPage(
 
     private fun trySend(msg: RoomMessage): Boolean {
         val client = wsClient
-        if (client == null || !client.isOpen) return false
-        return try {
+        return !(client == null || !client.isOpen) && try {
             client.send(ChatSerializer.serializeMessage(msg))
             true
         } catch (e: Exception) {
@@ -366,7 +366,7 @@ class ChatPage(
                 Toast.makeText(activity, R.string.chat_file_missing, Toast.LENGTH_SHORT).show()
                 return
             }
-            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            Intent(Intent.ACTION_VIEW, url.toUri())
         }
         try {
             activity.startActivity(intent)
@@ -398,7 +398,7 @@ class ChatPage(
 
     private fun openInBrowser() {
         try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LanAddress.baseUrl(activity))))
+            activity.startActivity(Intent(Intent.ACTION_VIEW, LanAddress.baseUrl(activity).toUri()))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(activity, R.string.chat_file_no_app, Toast.LENGTH_SHORT).show()
         }
@@ -481,9 +481,9 @@ class ChatPage(
 
         override fun getItemViewType(position: Int): Int {
             val msg = items[position].message
-            return when {
-                msg.type == "SYSTEM" -> TYPE_SYSTEM
-                msg.type == "FILE" && msg.fileName != null -> TYPE_FILE
+            return when (msg.type) {
+                "SYSTEM" -> TYPE_SYSTEM
+                "FILE" if msg.fileName != null -> TYPE_FILE
                 else -> TYPE_TEXT
             }
         }
@@ -583,7 +583,7 @@ class ChatPage(
             bindFrame(item, position)
             val msg = item.message
             val name = msg.fileName.orEmpty()
-            val (label, color) = fileBadge(name)
+            val [label, color] = fileBadge(name)
             typeView.text = label
             typeView.backgroundTintList = ColorStateList.valueOf(color)
             nameView.text = name
