@@ -18,21 +18,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 22
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "22"
 
+      # Do not install obsolete sdkmanager package "tools" (removed from Google repo).
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
 
-      - name: Install Android SDK packages
-        run: sdkmanager --install "platforms;android-37"
+      - name: Install Android platform / build-tools
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          # API 37 is published as android-37.0, not android-37.
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0"
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          sdkmanager --list_installed | head -n 40
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
