@@ -15,6 +15,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.github.appmanager.im.ChatSerializer
 import com.github.appmanager.im.ChatService
+import com.github.appmanager.im.FileBatchDeleteRequest
+import com.github.appmanager.im.FileBatchDeleteResponse
 import com.github.appmanager.im.FileDeleteRequest
 import com.github.appmanager.im.FileHashResponse
 import com.github.appmanager.im.FileInfoResponse
@@ -23,7 +25,9 @@ import com.github.appmanager.im.FileOpResponse
 import com.github.appmanager.im.FileRenameRequest
 import com.github.appmanager.im.FileService
 import com.github.appmanager.im.FileUploadRequest
+import com.github.appmanager.im.FileZipRequest
 import kotlinx.serialization.json.Json
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -246,6 +250,14 @@ class HttpFileServerService : Service() {
 
                 path == "/api/files/delete" && method == "POST" -> handleFileOp(
                     socket, buffer, bytesRead, ::handleFileDelete
+                )
+
+                path == "/api/files/delete-batch" && method == "POST" -> handleFileDeleteBatch(
+                    socket, buffer, bytesRead
+                )
+
+                path == "/api/files/zip" && method == "POST" -> handleFileZip(
+                    socket, buffer, bytesRead
                 )
 
                 path == "/api/files/rename" && method == "POST" -> handleFileOp(
@@ -486,6 +498,65 @@ class HttpFileServerService : Service() {
         return fileService.delete(req.dir, req.name, req.isDir)
     }
 
+    private fun handleFileDeleteBatch(socket: Socket, raw: ByteArray, rawLen: Int) {
+        val body = readRequestBody(socket, raw, rawLen)
+        val req = try {
+            fileJson.decodeFromString(FileBatchDeleteRequest.serializer(), body)
+        } catch (_: Exception) {
+            null
+        }
+        val response = if (req == null) {
+            FileBatchDeleteResponse(success = false, code = FileService.CODE_INVALID_PATH, message = "非法路径")
+        } else {
+            fileService.deleteMany(req.dir, req.names)
+        }
+        val status = when {
+            response.success -> 200
+            response.deleted > 0 -> 200
+            else -> opStatus(FileOpResponse(false, code = response.code ?: FileService.CODE_IO_ERROR))
+        }
+        sendResponse(
+            socket, status, "application/json; charset=utf-8",
+            fileJson.encodeToString(FileBatchDeleteResponse.serializer(), response),
+        )
+    }
+
+    private fun handleFileZip(socket: Socket, raw: ByteArray, rawLen: Int) {
+        val body = readRequestBody(socket, raw, rawLen)
+        val req = try {
+            fileJson.decodeFromString(FileZipRequest.serializer(), body)
+        } catch (_: Exception) {
+            null
+        }
+        if (req == null) {
+            sendFileOpResponse(socket, FileOpResponse(success = false, code = FileService.CODE_INVALID_PATH, message = "非法路径"), 400)
+            return
+        }
+        val (files, error) = fileService.prepareZip(req.dir, req.names)
+        if (files == null) {
+            sendFileOpResponse(socket, error, opStatus(error))
+            return
+        }
+        val folderName = req.dir.trim('/').substringAfterLast('/').ifEmpty { "sdcard" }
+        val zipName = "${folderName}_${files.size}items.zip"
+        try {
+            val header = StringBuilder()
+            header.append("HTTP/1.1 200 OK\r\n")
+            header.append("Content-Type: application/zip\r\n")
+            header.append("Transfer-Encoding: chunked\r\n")
+            header.append("Content-Disposition: attachment; filename*=UTF-8''${Uri.encode(zipName)}\r\n")
+            header.append("Access-Control-Allow-Origin: *\r\n")
+            header.append("Connection: close\r\n")
+            header.append("\r\n")
+            socket.outputStream.write(header.toString().toByteArray(StandardCharsets.UTF_8))
+            val chunked = ChunkedOutputStream(socket.outputStream)
+            fileService.writeZip(files, chunked)
+            chunked.finish()
+        } catch (e: Exception) {
+            Log.e(TAG, "Zip download failed", e)
+        }
+    }
+
     private fun handleFileRename(body: String): FileOpResponse {
         val req = try {
             fileJson.decodeFromString(FileRenameRequest.serializer(), body)
@@ -536,6 +607,57 @@ class HttpFileServerService : Service() {
             sendResponse(socket, 200, contentType, content)
         } catch (_: Exception) {
             sendResponse(socket, 404, "text/plain", "Asset not found: $assetName")
+        }
+    }
+
+    /** 边写 zip 边按 HTTP chunked 输出，避免先把整个压缩包落到手机存储。 */
+    private class ChunkedOutputStream(private val out: OutputStream) : OutputStream() {
+        private val buf = ByteArray(16 * 1024)
+        private var count = 0
+        private var finished = false
+
+        override fun write(b: Int) {
+            buf[count++] = b.toByte()
+            if (count == buf.size) flushBuffer()
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            var offset = off
+            var remaining = len
+            while (remaining > 0) {
+                val n = minOf(remaining, buf.size - count)
+                System.arraycopy(b, offset, buf, count, n)
+                count += n
+                offset += n
+                remaining -= n
+                if (count == buf.size) flushBuffer()
+            }
+        }
+
+        override fun flush() {
+            flushBuffer()
+            out.flush()
+        }
+
+        fun finish() {
+            if (finished) return
+            flushBuffer()
+            out.write("0\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
+            out.flush()
+            finished = true
+        }
+
+        private fun flushBuffer() {
+            if (count == 0) return
+            out.write(Integer.toHexString(count).toByteArray(StandardCharsets.US_ASCII))
+            out.write(CRLF)
+            out.write(buf, 0, count)
+            out.write(CRLF)
+            count = 0
+        }
+
+        companion object {
+            private val CRLF = byteArrayOf(13, 10)
         }
     }
 

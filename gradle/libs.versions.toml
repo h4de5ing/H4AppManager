@@ -10,8 +10,8 @@ androidx-core = "1.20.0"
 androidx-activity = "1.13.1"
 androidx-recyclerview = "1.4.0"
 kotlinx-serialization = "1.13.0"
-okio = "3.18.2"
-websockets = "1.6.0"
+okio = "3.19.0"
+websockets = "1.6.1"
 
 
 [libraries]

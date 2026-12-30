@@ -12,8 +12,11 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * 文件管理器后端：以外部存储根目录（/sdcard，即 Environment.getExternalStorageDirectory()）
@@ -143,6 +146,115 @@ class FileService(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "delete failed", e)
             FileOpResponse(success = false, code = CODE_IO_ERROR, message = e.message)
+        }
+    }
+
+    /** 批量删除当前目录下的若干条目。单项失败不影响其余项。 */
+    fun deleteMany(rel: String, names: List<String>): FileBatchDeleteResponse {
+        if (!isPermissionGranted()) {
+            return FileBatchDeleteResponse(success = false, code = CODE_PERMISSION_DENIED, message = "需要所有文件访问权限")
+        }
+        if (names.isEmpty()) {
+            return FileBatchDeleteResponse(success = false, code = CODE_INVALID_PATH, message = "未选择文件")
+        }
+        val dir = resolve(rel) ?: return FileBatchDeleteResponse(success = false, code = CODE_INVALID_PATH, message = "非法路径")
+        if (!dir.exists() || !dir.isDirectory) {
+            return FileBatchDeleteResponse(success = false, code = CODE_NOT_FOUND, message = "目录不存在")
+        }
+
+        var deleted = 0
+        val failed = mutableListOf<FileBatchItemError>()
+        val seen = HashSet<String>()
+        for (raw in names) {
+            val cleanName = sanitizeName(raw)
+            if (cleanName == null) {
+                failed += FileBatchItemError(raw, "非法路径")
+                continue
+            }
+            if (!seen.add(cleanName)) continue
+            val result = delete(rel, cleanName, File(dir, cleanName).isDirectory)
+            if (result.success) deleted++
+            else failed += FileBatchItemError(cleanName, result.message ?: result.code ?: "删除失败")
+        }
+        return FileBatchDeleteResponse(
+            success = failed.isEmpty(),
+            deleted = deleted,
+            failed = failed,
+            message = if (failed.isEmpty()) null else "部分删除失败",
+        )
+    }
+
+    /**
+     * 校验打包目标。成功返回待打包文件列表；失败返回错误码与说明。
+     * names 必须是 [rel] 目录下的直接子项名称。
+     */
+    fun prepareZip(rel: String, names: List<String>): Pair<List<File>?, FileOpResponse> {
+        if (!isPermissionGranted()) return null to permDenied()
+        if (names.isEmpty()) {
+            return null to FileOpResponse(success = false, code = CODE_INVALID_PATH, message = "未选择文件")
+        }
+        val dir = resolve(rel) ?: return null to invalidPath()
+        if (!dir.exists() || !dir.isDirectory) return null to notFound()
+
+        val files = ArrayList<File>(names.size)
+        val seen = HashSet<String>()
+        for (raw in names) {
+            val cleanName = sanitizeName(raw) ?: return null to invalidPath()
+            if (!seen.add(cleanName)) continue
+            val target = File(dir, cleanName)
+            if (!target.exists()) {
+                return null to FileOpResponse(success = false, code = CODE_NOT_FOUND, message = "不存在: $cleanName")
+            }
+            if (resolve(relativeToRoot(target)) == null) return null to invalidPath()
+            files += target
+        }
+        return files to FileOpResponse(success = true)
+    }
+
+    /** 把已校验的文件/目录写入 zip。目录会递归打包，并跳过逃出根目录或成环的符号链接。 */
+    fun writeZip(files: List<File>, output: OutputStream) {
+        val rootPath = rootDir.canonicalFile.absolutePath
+        val visited = HashSet<String>()
+        ZipOutputStream(output.buffered()).use { zip ->
+            zip.setLevel(6)
+            for (file in files) {
+                addToZip(zip, file, file.name, rootPath, visited)
+            }
+        }
+    }
+
+    private fun addToZip(
+        zip: ZipOutputStream,
+        file: File,
+        entryName: String,
+        rootPath: String,
+        visited: MutableSet<String>,
+    ) {
+        val canonical = try {
+            file.canonicalFile
+        } catch (e: Exception) {
+            Log.w(TAG, "skip unreadable zip entry $entryName", e)
+            return
+        }
+        val canonicalPath = canonical.absolutePath
+        if (canonicalPath != rootPath && !canonicalPath.startsWith(rootPath + File.separator)) return
+
+        val safeName = entryName.replace('\\', '/').trimStart('/')
+        if (safeName.isEmpty() || safeName.contains("..")) return
+
+        if (canonical.isDirectory) {
+            if (!visited.add(canonicalPath)) return
+            val dirEntry = if (safeName.endsWith("/")) safeName else "$safeName/"
+            zip.putNextEntry(ZipEntry(dirEntry).apply { time = canonical.lastModified() })
+            zip.closeEntry()
+            canonical.listFiles()?.forEach { child ->
+                addToZip(zip, child, "$safeName/${child.name}", rootPath, visited)
+            }
+        } else if (canonical.isFile) {
+            val entry = ZipEntry(safeName).apply { time = canonical.lastModified() }
+            zip.putNextEntry(entry)
+            canonical.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
         }
     }
 

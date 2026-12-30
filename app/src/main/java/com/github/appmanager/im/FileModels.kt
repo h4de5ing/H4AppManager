@@ -57,6 +57,35 @@ data class FileMkdirRequest(
     val name: String
 )
 
+/** 批量删除：names 为当前目录下的文件或文件夹名。 */
+@Serializable
+data class FileBatchDeleteRequest(
+    val dir: String = "",
+    val names: List<String> = emptyList()
+)
+
+@Serializable
+data class FileBatchItemError(
+    val name: String,
+    val message: String
+)
+
+@Serializable
+data class FileBatchDeleteResponse(
+    val success: Boolean,
+    val deleted: Int = 0,
+    val failed: List<FileBatchItemError> = emptyList(),
+    val code: String? = null,
+    val message: String? = null
+)
+
+/** 打包下载：names 为当前目录下的文件或文件夹名。 */
+@Serializable
+data class FileZipRequest(
+    val dir: String = "",
+    val names: List<String> = emptyList()
+)
+
 /** 文件/目录属性。childCount 仅目录有效；mimeType 由 HTTP 层按扩展名推断后填入。 */
 @Serializable
 data class FileInfo(

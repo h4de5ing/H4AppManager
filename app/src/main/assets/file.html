@@ -96,6 +96,18 @@ td { border-bottom: 1px solid var(--line); color: var(--text-2); font-variant-nu
 tbody tr:last-child td { border-bottom: 0; }
 .row:hover { background: var(--surface-2); }
 td.col-name { width: 100%; white-space: normal; }
+td.col-check, th.col-check { width: 42px; padding-right: 0; }
+.sort-btn {
+    display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: inherit;
+    font: inherit; font-weight: 600; cursor: pointer; padding: 0;
+}
+.sort-btn:hover, .sort-btn.active { color: var(--text); }
+.sort-ind { font-size: 10px; color: var(--primary); min-width: 10px; }
+.row-check, .select-all { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+.sort-bar { display: none; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.sort-bar .sort-label { font-size: 12px; color: var(--text-3); margin-right: 2px; }
+.sort-bar .btn { height: 32px; font-size: 12px; padding: 0 10px; }
+.sort-bar .btn.active { background: var(--primary-tint); color: var(--primary); }
 .name { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .type-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: .02em; }
 .type-icon.dir { background: var(--accent-soft); color: var(--accent); }
@@ -123,6 +135,16 @@ button.name-text:hover { color: var(--primary); text-decoration: underline; }
 /* 文件详情抽屉 */
 tr.row.file-row { cursor: pointer; }
 tr.row.selected { background: var(--primary-tint); }
+tr.row.checked { background: var(--primary-tint); }
+.batch-bar {
+    display: none; flex: none; border-top: 1px solid var(--line); background: var(--surface);
+    box-shadow: 0 -6px 18px rgba(16, 40, 34, .08); padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+}
+.batch-bar.open { display: block; }
+.batch-inner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.batch-count { font-size: 13px; font-weight: 600; margin-right: 4px; }
+.btn-danger { background: var(--danger-soft); color: var(--danger); }
+.btn-danger:hover { background: var(--danger-soft); filter: brightness(.97); }
 .drawer-mask { position: fixed; inset: 0; z-index: 30; background: rgba(8, 20, 17, .32); opacity: 0; pointer-events: none; transition: opacity .2s; }
 .drawer-mask.open { opacity: 1; pointer-events: auto; }
 .drawer {
@@ -180,9 +202,13 @@ tr.row.selected { background: var(--primary-tint); }
 @media (max-width: 640px) {
     .col-size, .col-modified { display: none; }
     .sub-meta { display: block; }
+    .sort-bar { display: flex; }
     .btn .label { display: none; }
     .btn { width: 38px; padding: 0; justify-content: center; }
+    .sort-bar .btn, .batch-bar .btn { width: auto; padding: 0 10px; }
+    .sort-bar .btn .label, .batch-bar .btn .label { display: inline; }
     th, td { padding: 10px 10px; }
+    td.col-check, th.col-check { padding-right: 0; padding-left: 10px; }
 }
 </style>
 </head>
@@ -219,6 +245,12 @@ tr.row.selected { background: var(--primary-tint); }
                 <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>
         </div>
+        <div class="sort-bar" id="sortBar">
+            <span class="sort-label">排序</span>
+            <button class="btn" type="button" data-action="sort" data-key="name"><span class="label">名称</span><span class="sort-ind" data-sort-ind="name"></span></button>
+            <button class="btn" type="button" data-action="sort" data-key="size"><span class="label">大小</span><span class="sort-ind" data-sort-ind="size"></span></button>
+            <button class="btn" type="button" data-action="sort" data-key="modified"><span class="label">修改时间</span><span class="sort-ind" data-sort-ind="modified"></span></button>
+        </div>
         <div id="errorBanner" class="banner error-banner" role="alert"></div>
         <div id="infoBanner" class="banner info-banner"></div>
     </div>
@@ -226,6 +258,35 @@ tr.row.selected { background: var(--primary-tint); }
 <div class="list-container">
     <div class="wrap">
         <div class="loading" id="listArea">正在加载…</div>
+    </div>
+</div>
+<div class="batch-bar" id="batchBar">
+    <div class="wrap batch-inner">
+        <span class="batch-count" id="batchCount">已选 0 项</span>
+        <button class="btn" type="button" onclick="selectAllVisible()" title="全选当前列表">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="2"/></svg><span class="label">全选</span>
+        </button>
+        <button class="btn" type="button" onclick="invertSelection()" title="反选当前列表">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01"/></svg><span class="label">反选</span>
+        </button>
+        <button class="btn" type="button" onclick="selectByType(false)" title="只选文件">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></svg><span class="label">仅文件</span>
+        </button>
+        <button class="btn" type="button" onclick="selectByType(true)" title="只选文件夹">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span class="label">仅文件夹</span>
+        </button>
+        <button class="btn" type="button" onclick="clearSelection()" title="取消选择">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="label">取消</span>
+        </button>
+        <button class="btn" type="button" onclick="copySelectedPaths()" title="复制已选路径">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span class="label">复制路径</span>
+        </button>
+        <button class="btn btn-upload" type="button" id="batchDownloadBtn" onclick="downloadSelected()" title="将已选项打包成 ZIP 下载">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="label">下载 ZIP</span>
+        </button>
+        <button class="btn btn-danger" type="button" id="batchDeleteBtn" onclick="deleteSelected()" title="删除已选项">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg><span class="label">删除</span>
+        </button>
     </div>
 </div>
 <div class="context-menu" id="contextMenu" role="menu"></div>
@@ -248,7 +309,19 @@ tr.row.selected { background: var(--primary-tint); }
 let serverBase = '';
 let cwd = '';   // 相对 /sdcard 的当前路径，根目录为空串
 let currentEntries = [];
+let visibleEntries = [];
 let activeMenuButton = null;
+let selectedNames = new Set();
+let lastCheckedName = null;
+let sortKey = 'name';
+let sortAsc = true;
+try {
+    const saved = JSON.parse(localStorage.getItem('h4-file-sort') || '');
+    if (saved && (saved.key === 'name' || saved.key === 'size' || saved.key === 'modified')) {
+        sortKey = saved.key;
+        sortAsc = !!saved.asc;
+    }
+} catch (_) {}
 
 const svg = path => '<svg class="ic" viewBox="0 0 24 24">' + path + '</svg>';
 const ICONS = {
@@ -349,6 +422,8 @@ function renderBreadcrumb() {
 function navigateTo(level) {
     if (level === 0) { cwd = ''; }
     else { cwd = cwd.split('/').filter(Boolean).slice(0, level).join('/'); }
+    selectedNames.clear();
+    lastCheckedName = null;
     loadList();
 }
 
@@ -356,14 +431,18 @@ function goUp() {
     const parts = cwd.split('/').filter(Boolean);
     parts.pop();
     cwd = parts.join('/');
+    selectedNames.clear();
+    lastCheckedName = null;
     loadList();
 }
 
 async function loadList() {
     hideBanners();
     currentEntries = [];
+    visibleEntries = [];
     closeMenu();
     renderBreadcrumb();
+    updateBatchBar();
     const area = document.getElementById('listArea');
     area.className = 'loading';
     area.textContent = '正在加载…';
@@ -380,13 +459,18 @@ async function loadList() {
                 showError('加载失败: ' + (data.message || res.status));
             }
             if (data.code !== 'PERMISSION_DENIED') area.innerHTML = '';
+            selectedNames.clear();
+            updateBatchBar();
             return;
         }
         currentEntries = data.entries || [];
+        pruneSelection();
         applyFilter();
     } catch (e) {
         showError('加载失败: ' + e.message);
         area.innerHTML = '';
+        selectedNames.clear();
+        updateBatchBar();
     }
 }
 
@@ -398,7 +482,157 @@ function applyFilter() {
     const filtered = query
         ? currentEntries.filter(e => e.name.toLocaleLowerCase('zh-CN').includes(query))
         : currentEntries;
-    renderList(filtered, query);
+    visibleEntries = sortEntries(filtered);
+    renderList(visibleEntries, query);
+}
+
+function persistSort() {
+    try { localStorage.setItem('h4-file-sort', JSON.stringify({ key: sortKey, asc: sortAsc })); } catch (_) {}
+}
+
+function setSort(key) {
+    if (sortKey === key) sortAsc = !sortAsc;
+    else {
+        sortKey = key;
+        sortAsc = key === 'name';
+    }
+    persistSort();
+    applyFilter();
+}
+
+function sortEntries(entries) {
+    const dir = sortAsc ? 1 : -1;
+    const byName = (a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
+    return entries.slice().sort((a, b) => {
+        if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+        if (sortKey === 'size') {
+            const sa = a.isDir ? 0 : a.size;
+            const sb = b.isDir ? 0 : b.size;
+            if (sa !== sb) return dir * (sa - sb);
+            return byName(a, b);
+        }
+        if (sortKey === 'modified') {
+            if (a.modified !== b.modified) return dir * (a.modified - b.modified);
+            return byName(a, b);
+        }
+        return dir * byName(a, b);
+    });
+}
+
+function sortIndicator(key) {
+    if (sortKey !== key) return '';
+    return sortAsc ? '▲' : '▼';
+}
+
+function sortAria(key) {
+    if (sortKey !== key) return 'none';
+    return sortAsc ? 'ascending' : 'descending';
+}
+
+function updateSortChrome() {
+    document.querySelectorAll('[data-action="sort"]').forEach(btn => {
+        const key = btn.dataset.key;
+        btn.classList.toggle('active', sortKey === key);
+        const ind = btn.querySelector('.sort-ind');
+        if (ind) ind.textContent = sortIndicator(key);
+    });
+}
+
+function pruneSelection() {
+    const alive = new Set(currentEntries.map(e => e.name));
+    selectedNames.forEach(name => { if (!alive.has(name)) selectedNames.delete(name); });
+}
+
+function selectedEntries() {
+    return currentEntries.filter(e => selectedNames.has(e.name));
+}
+
+function updateBatchBar() {
+    const bar = document.getElementById('batchBar');
+    const count = selectedNames.size;
+    bar.classList.toggle('open', count > 0);
+    document.getElementById('batchCount').textContent = '已选 ' + count + ' 项';
+    document.getElementById('batchDownloadBtn').disabled = count === 0;
+    document.getElementById('batchDeleteBtn').disabled = count === 0;
+    updateSortChrome();
+}
+
+function refreshSelectionUi() {
+    document.querySelectorAll('input.row-check').forEach(box => {
+        const name = decodeURIComponent(box.dataset.name);
+        box.checked = selectedNames.has(name);
+        const row = box.closest('tr.row');
+        if (row) row.classList.toggle('checked', box.checked);
+    });
+    const all = document.querySelector('input.select-all');
+    if (all) {
+        const visibleSelected = visibleEntries.filter(e => selectedNames.has(e.name)).length;
+        all.checked = visibleEntries.length > 0 && visibleSelected === visibleEntries.length;
+        all.indeterminate = visibleSelected > 0 && visibleSelected < visibleEntries.length;
+    }
+    updateBatchBar();
+}
+
+function selectAllVisible() {
+    visibleEntries.forEach(e => selectedNames.add(e.name));
+    refreshSelectionUi();
+}
+
+function invertSelection() {
+    visibleEntries.forEach(e => {
+        if (selectedNames.has(e.name)) selectedNames.delete(e.name);
+        else selectedNames.add(e.name);
+    });
+    refreshSelectionUi();
+}
+
+function selectByType(dirs) {
+    selectedNames.clear();
+    visibleEntries.forEach(e => { if (e.isDir === dirs) selectedNames.add(e.name); });
+    refreshSelectionUi();
+}
+
+function clearSelection() {
+    selectedNames.clear();
+    lastCheckedName = null;
+    refreshSelectionUi();
+}
+
+function toggleSelect(name, checked) {
+    if (checked) selectedNames.add(name);
+    else selectedNames.delete(name);
+    lastCheckedName = name;
+    refreshSelectionUi();
+}
+
+function selectRange(fromName, toName) {
+    const names = visibleEntries.map(e => e.name);
+    const a = names.indexOf(fromName);
+    const b = names.indexOf(toName);
+    if (a < 0 || b < 0) {
+        selectedNames.add(toName);
+        refreshSelectionUi();
+        return;
+    }
+    const start = Math.min(a, b);
+    const end = Math.max(a, b);
+    for (let i = start; i <= end; i++) selectedNames.add(names[i]);
+    lastCheckedName = toName;
+    refreshSelectionUi();
+}
+
+function copySelectedPaths() {
+    const items = selectedEntries();
+    if (!items.length) return;
+    const text = items.map(e => '/sdcard/' + joinPath(cwd, e.name)).join('\n');
+    const ok = () => showInfo('已复制 ' + items.length + ' 条路径');
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(ok, () => { if (fallbackCopy(text)) ok(); else showError('复制失败'); });
+    } else if (fallbackCopy(text)) {
+        ok();
+    } else {
+        showError('复制失败');
+    }
 }
 
 function clearSearch() {
@@ -414,18 +648,30 @@ function renderList(entries, query) {
     if (entries.length === 0) {
         area.className = 'empty';
         area.textContent = query ? '没有匹配的文件或文件夹' : '这个文件夹是空的';
+        updateBatchBar();
         return;
     }
     area.className = '';
     let html = query
         ? '<div class="filter-summary">找到 ' + entries.length + ' 个匹配项</div>'
         : '';
+    const visibleSelected = entries.filter(e => selectedNames.has(e.name)).length;
+    const allChecked = entries.length > 0 && visibleSelected === entries.length;
     html += '<div class="card"><table><thead><tr>'
-        + '<th>名称</th><th class="col-size">大小</th><th class="col-modified">修改时间</th><th class="actions"></th>'
+        + '<th class="col-check"><input type="checkbox" class="select-all"' + (allChecked ? ' checked' : '')
+        + ' aria-label="全选当前列表"></th>'
+        + '<th aria-sort="' + sortAria('name') + '"><button class="sort-btn' + (sortKey === 'name' ? ' active' : '')
+        + '" type="button" data-action="sort" data-key="name">名称<span class="sort-ind">' + sortIndicator('name') + '</span></button></th>'
+        + '<th class="col-size" aria-sort="' + sortAria('size') + '"><button class="sort-btn' + (sortKey === 'size' ? ' active' : '')
+        + '" type="button" data-action="sort" data-key="size">大小<span class="sort-ind">' + sortIndicator('size') + '</span></button></th>'
+        + '<th class="col-modified" aria-sort="' + sortAria('modified') + '"><button class="sort-btn' + (sortKey === 'modified' ? ' active' : '')
+        + '" type="button" data-action="sort" data-key="modified">修改时间<span class="sort-ind">' + sortIndicator('modified') + '</span></button></th>'
+        + '<th class="actions"></th>'
         + '</tr></thead><tbody>';
     entries.forEach(e => {
         const encodedName = encodeURIComponent(e.name).replace(/'/g, '%27');
         const sizeText = e.isDir ? '-' : formatSize(e.size);
+        const checked = selectedNames.has(e.name);
         let nameElement;
         if (e.isDir) {
             nameElement = '<button class="name-text dir" data-action="open-dir" data-name="' + encodedName + '">' + escapeHtml(e.name) + '</button>';
@@ -433,10 +679,13 @@ function renderList(entries, query) {
             nameElement = '<span class="name-text">' + escapeHtml(e.name) + '</span>';
         }
         const subMeta = (e.isDir ? '' : sizeText + ' · ') + formatTime(e.modified);
+        const rowClass = 'row' + (e.isDir ? '' : ' file-row') + (checked ? ' checked' : '');
         const rowAttrs = e.isDir
-            ? ' class="row"'
-            : ' class="row file-row" data-action="details" data-name="' + encodedName + '" title="查看详情与校验值"';
-        html += '<tr' + rowAttrs + '><td class="col-name"><div class="name">' + typeIcon(e)
+            ? ' class="' + rowClass + '"'
+            : ' class="' + rowClass + '" data-action="details" data-name="' + encodedName + '" title="查看详情与校验值"';
+        html += '<tr' + rowAttrs + '><td class="col-check"><input type="checkbox" class="row-check" data-name="' + encodedName
+            + '"' + (checked ? ' checked' : '') + ' aria-label="选择 ' + escapeHtml(e.name) + '"></td>'
+            + '<td class="col-name"><div class="name">' + typeIcon(e)
             + '<div class="name-body">' + nameElement + '<div class="sub-meta">' + escapeHtml(subMeta) + '</div></div></div></td>'
             + '<td class="col-size">' + sizeText + '</td><td class="col-modified">' + formatTime(e.modified) + '</td>'
             + '<td class="actions"><button class="more-btn" data-action="menu" data-name="' + encodedName + '" data-dir="' + (e.isDir ? '1' : '0')
@@ -444,6 +693,9 @@ function renderList(entries, query) {
     });
     html += '</tbody></table></div>';
     area.innerHTML = html;
+    const all = area.querySelector('input.select-all');
+    if (all) all.indeterminate = visibleSelected > 0 && visibleSelected < entries.length;
+    updateBatchBar();
 }
 
 function openPreview(name) {
@@ -496,13 +748,53 @@ function joinPath(dir, name) {
 }
 
 function enterDir(name) {
+    selectedNames.clear();
+    lastCheckedName = null;
     cwd = joinPath(cwd, name);
     loadList();
 }
 
+document.addEventListener('click', event => {
+    const sortBtn = event.target.closest('[data-action="sort"]');
+    if (sortBtn) {
+        event.preventDefault();
+        setSort(sortBtn.dataset.key);
+    }
+});
+
 document.getElementById('listArea').addEventListener('click', event => {
+    const selectAll = event.target.closest('input.select-all');
+    if (selectAll) {
+        event.stopPropagation();
+        if (selectAll.checked) selectAllVisible();
+        else {
+            visibleEntries.forEach(e => selectedNames.delete(e.name));
+            refreshSelectionUi();
+        }
+        return;
+    }
+    const rowCheck = event.target.closest('input.row-check');
+    if (rowCheck) {
+        event.stopPropagation();
+        const name = decodeURIComponent(rowCheck.dataset.name);
+        if (event.shiftKey && lastCheckedName) {
+            event.preventDefault();
+            selectRange(lastCheckedName, name);
+            return;
+        }
+        toggleSelect(name, rowCheck.checked);
+        return;
+    }
+    const checkCell = event.target.closest('.col-check');
+    if (checkCell) {
+        event.stopPropagation();
+        const box = checkCell.querySelector('input');
+        if (box) box.click();
+        return;
+    }
     const target = event.target.closest('[data-action]');
     if (!target) return;
+    if (target.dataset.action === 'sort') return;
     const name = decodeURIComponent(target.dataset.name);
     if (target.dataset.action === 'open-dir') enterDir(name);
     if (target.dataset.action === 'details') openDetails(name, false);
@@ -532,7 +824,8 @@ document.querySelector('.list-container').addEventListener('scroll', closeMenu, 
 document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     if (document.getElementById('contextMenu').classList.contains('open')) closeMenu();
-    else closeDetails();
+    else if (document.getElementById('detailDrawer').classList.contains('open')) closeDetails();
+    else if (selectedNames.size) clearSelection();
 });
 document.getElementById('drawerMask').addEventListener('click', closeDetails);
 
@@ -775,9 +1068,90 @@ async function deleteEntry(name, isDir) {
             showError('删除失败: ' + (data.message || res.status));
             return;
         }
+        selectedNames.delete(name);
         loadList();
     } catch (e) {
         showError('删除失败: ' + e.message);
+    }
+}
+
+async function deleteSelected() {
+    const items = selectedEntries();
+    if (!items.length) return;
+    const hasDir = items.some(e => e.isDir);
+    if (!confirm('确定删除选中的 ' + items.length + ' 项' + (hasDir ? '（含文件夹全部内容）' : '') + '？')) return;
+    showInfo('正在删除 ' + items.length + ' 项…');
+    try {
+        const res = await fetch(serverBase + '/api/files/delete-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir: cwd, names: items.map(e => e.name) })
+        });
+        const data = await res.json();
+        hideBanners();
+        if (!res.ok && !data.deleted) {
+            showError('删除失败: ' + (data.message || res.status));
+            return;
+        }
+        selectedNames.clear();
+        lastCheckedName = null;
+        await loadList();
+        if (data.failed && data.failed.length) {
+            showError('已删除 ' + data.deleted + ' 项，失败 ' + data.failed.length + ' 项：' + data.failed[0].name);
+        } else {
+            showInfo('已删除 ' + (data.deleted || items.length) + ' 项');
+        }
+    } catch (e) {
+        hideBanners();
+        showError('删除失败: ' + e.message);
+    }
+}
+
+async function downloadSelected() {
+    const items = selectedEntries();
+    if (!items.length) return;
+    if (items.length === 1 && !items[0].isDir) {
+        const a = document.createElement('a');
+        a.href = fileUrl(items[0].name, true);
+        a.download = items[0].name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+    }
+    showInfo('正在打包 ' + items.length + ' 项…');
+    document.getElementById('batchDownloadBtn').disabled = true;
+    try {
+        const res = await fetch(serverBase + '/api/files/zip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dir: cwd, names: items.map(e => e.name) })
+        });
+        const contentType = res.headers.get('Content-Type') || '';
+        if (!res.ok || contentType.indexOf('application/json') >= 0) {
+            const data = await res.json().catch(() => ({}));
+            hideBanners();
+            showError('打包失败: ' + (data.message || res.status));
+            return;
+        }
+        const blob = await res.blob();
+        const folder = cwd ? cwd.split('/').filter(Boolean).pop() : 'sdcard';
+        const filename = folder + '_' + items.length + 'items.zip';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        hideBanners();
+        showInfo('已开始下载 ' + filename);
+    } catch (e) {
+        hideBanners();
+        showError('打包失败: ' + e.message);
+    } finally {
+        document.getElementById('batchDownloadBtn').disabled = selectedNames.size === 0;
     }
 }
 
